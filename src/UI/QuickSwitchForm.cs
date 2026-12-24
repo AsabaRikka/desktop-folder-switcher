@@ -115,7 +115,7 @@ namespace DesktopFolderSwitcher.UI
 
         private void ApplyDpiLayout()
         {
-            float s = DeviceDpi / 96f;
+            float s = WindowStyleApi.GetDpiScaleForWindow(Handle);
             int w = ScalePx(380, s);
             int h = ScalePx(540, s);
             ClientSize = new Size(w, h);

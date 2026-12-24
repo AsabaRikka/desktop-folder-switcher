@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
+using DesktopFolderSwitcher.Win32;
 
 namespace DesktopFolderSwitcher.UI.Controls
 {
@@ -53,7 +54,7 @@ namespace DesktopFolderSwitcher.UI.Controls
 
         private void PositionToggle()
         {
-            float s = DeviceDpi / 96f;
+            float s = WindowStyleApi.GetDpiScaleForWindow(Handle);
             int w = (int)Math.Round(44 * s);
             int h = (int)Math.Round(24 * s);
             int x = Width - (int)Math.Round(16 * s) - w;

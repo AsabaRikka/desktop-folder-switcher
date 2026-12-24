@@ -17,6 +17,12 @@ namespace DesktopFolderSwitcher.Win32
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(
             IntPtr hwnd,
@@ -45,6 +51,34 @@ namespace DesktopFolderSwitcher.Win32
             catch
             {
                 // Ignore if already configured by manifest.
+            }
+        }
+
+        public static float GetDpiScaleForWindow(IntPtr hwnd)
+        {
+            try
+            {
+                uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : GetDpiForSystem();
+                if (dpi >= 96)
+                {
+                    return dpi / 96f;
+                }
+            }
+            catch
+            {
+                // Fall back to GDI+ Graphics DPI on older Windows builds.
+            }
+
+            try
+            {
+                using (var g = Graphics.FromHwnd(hwnd))
+                {
+                    return g.DpiY > 0 ? g.DpiY / 96f : 1f;
+                }
+            }
+            catch
+            {
+                return 1f;
             }
         }
 
