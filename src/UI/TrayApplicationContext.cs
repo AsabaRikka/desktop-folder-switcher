@@ -23,6 +23,7 @@ namespace DesktopFolderSwitcher.UI
         private Icon _currentIcon;
         private QuickSwitchForm _popoverForm;
         private bool _exiting;
+        private int _vdDebounceSeq;
 
         public TrayApplicationContext(
             DesktopSwitcherService service,
@@ -48,7 +49,7 @@ namespace DesktopFolderSwitcher.UI
             _vdWatcher.DesktopListChanged += OnVirtualDesktopListChangedBackground;
             _vdWatcher.Start();
 
-            _service.DesktopStateChanged += RefreshTrayState;
+            _service.DesktopStateChanged += OnDesktopStateChangedAnyThread;
             SystemEvents.SessionEnding += OnSessionEnding;
 
             RegisterConfiguredHotkey();
@@ -91,24 +92,44 @@ namespace DesktopFolderSwitcher.UI
             }
         }
 
-        private void OnVirtualDesktopChangedBackground(string newDesktopId)
+        private void OnDesktopStateChangedAnyThread()
         {
             _uiContext.Post(delegate
             {
-                if (_exiting)
+                if (!_exiting)
+                {
+                    RefreshTrayState();
+                }
+            }, null);
+        }
+
+        private void OnVirtualDesktopChangedBackground(string newDesktopId)
+        {
+            int seq = Interlocked.Increment(ref _vdDebounceSeq);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Thread.Sleep(120);
+                if (_exiting || seq != Thread.VolatileRead(ref _vdDebounceSeq))
                 {
                     return;
                 }
                 var result = _service.HandleVirtualDesktopChanged(newDesktopId);
-                if (result != null && !result.Success)
+                _uiContext.Post(delegate
                 {
-                    ShowBalloon("虚拟桌面联动失败", result.Message, ToolTipIcon.Warning);
-                }
-                if (_popoverForm != null && !_popoverForm.IsDisposed && _popoverForm.Visible)
-                {
-                    _popoverForm.RefreshData();
-                }
-            }, null);
+                    if (_exiting)
+                    {
+                        return;
+                    }
+                    if (result != null && !result.Success)
+                    {
+                        ShowBalloon("虚拟桌面联动失败", result.Message, ToolTipIcon.Warning);
+                    }
+                    if (_popoverForm != null && !_popoverForm.IsDisposed && _popoverForm.Visible)
+                    {
+                        _popoverForm.RefreshData();
+                    }
+                }, null);
+            });
         }
 
         private void OnVirtualDesktopListChangedBackground()
@@ -182,31 +203,35 @@ namespace DesktopFolderSwitcher.UI
 
         private void ExecuteSwitch(string targetPath)
         {
-            var result = _service.SwitchTo(targetPath);
-            if (result.Success)
-            {
-                string detail = result.RestoredIconCount > 0
-                    ? string.Format("{0}\n已恢复 {1} 个图标位置", result.ActivePath, result.RestoredIconCount)
-                    : result.ActivePath;
-                ShowBalloon("桌面已切换", detail, ToolTipIcon.Info);
-            }
-            else
-            {
-                ShowBalloon("切换失败", result.Message, ToolTipIcon.Error);
-            }
+            RunSwitchAsync(delegate { return _service.SwitchTo(targetPath); }, "桌面已切换", "切换失败", true);
         }
 
         private void ExecuteRestoreDefault()
         {
-            var result = _service.RestoreDefaultDesktop();
-            if (result.Success)
+            RunSwitchAsync(delegate { return _service.RestoreDefaultDesktop(); }, "已还原默认桌面", "还原失败", false);
+        }
+
+        private void RunSwitchAsync(Func<SwitchResult> action, string okTitle, string failTitle, bool includeIconCount)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                ShowBalloon("已还原默认桌面", result.ActivePath, ToolTipIcon.Info);
-            }
-            else
-            {
-                ShowBalloon("还原失败", result.Message, ToolTipIcon.Error);
-            }
+                var result = action();
+                _uiContext.Post(delegate
+                {
+                    if (_exiting || result == null) return;
+                    if (result.Success)
+                    {
+                        string detail = includeIconCount && result.RestoredIconCount > 0
+                            ? string.Format("{0}\n已恢复 {1} 个图标位置", result.ActivePath, result.RestoredIconCount)
+                            : result.ActivePath;
+                        ShowBalloon(okTitle, detail, ToolTipIcon.Info);
+                    }
+                    else
+                    {
+                        ShowBalloon(failTitle, result.Message, ToolTipIcon.Error);
+                    }
+                }, null);
+            });
         }
 
         private void RefreshTrayState()
@@ -257,8 +282,7 @@ namespace DesktopFolderSwitcher.UI
             var restoreLayoutItem = new ToolStripMenuItem("恢复当前桌面图标布局");
             restoreLayoutItem.Click += delegate
             {
-                var r = _service.RestoreSavedLayoutForCurrentDesktop();
-                ShowBalloon(r.Success ? "已恢复图标布局" : "无法恢复布局", r.Message, r.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+                RunSwitchAsync(delegate { return _service.RestoreSavedLayoutForCurrentDesktop(); }, "已恢复图标布局", "无法恢复布局", false);
             };
             _menu.Items.Add(restoreLayoutItem);
 
@@ -349,7 +373,7 @@ namespace DesktopFolderSwitcher.UI
             if (disposing)
             {
                 SystemEvents.SessionEnding -= OnSessionEnding;
-                _service.DesktopStateChanged -= RefreshTrayState;
+                _service.DesktopStateChanged -= OnDesktopStateChangedAnyThread;
                 _vdWatcher.Dispose();
                 _hotkeyWindow.Dispose();
                 _trayIcon.Visible = false;

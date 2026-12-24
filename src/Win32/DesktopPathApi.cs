@@ -10,14 +10,8 @@ namespace DesktopFolderSwitcher.Win32
         private static readonly Guid FolderIdDesktop = new Guid("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
 
         private const uint SHCNE_UPDATEDIR = 0x00001000;
-        private const uint SHCNE_ASSOCCHANGED = 0x08000000;
-        private const uint SHCNF_IDLIST = 0x0000;
         private const uint SHCNF_PATHW = 0x0005;
-        private const uint SHCNF_FLUSH = 0x1000;
         private const uint WM_COMMAND = 0x0111;
-        private const uint WM_SETTINGCHANGE = 0x001A;
-        private const uint SMTO_ABORTIFHUNG = 0x0002;
-        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
         private static readonly IntPtr FCIDM_SHVIEW_REFRESH = new IntPtr(0x7103);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -33,13 +27,6 @@ namespace DesktopFolderSwitcher.Win32
             uint dwFlags,
             IntPtr hToken,
             [MarshalAs(UnmanagedType.LPWStr)] string pszPath);
-
-        [DllImport("shell32.dll")]
-        private static extern void SHChangeNotify(
-            uint wEventId,
-            uint uFlags,
-            IntPtr dwItem1,
-            IntPtr dwItem2);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern void SHChangeNotify(
@@ -60,17 +47,7 @@ namespace DesktopFolderSwitcher.Win32
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
         [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr SendMessageTimeout(
-            IntPtr hWnd,
-            uint msg,
-            UIntPtr wParam,
-            string lParam,
-            uint fuFlags,
-            uint uTimeout,
-            out UIntPtr lpdwResult);
+        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         public static string GetCurrentDesktopPath()
         {
@@ -119,28 +96,17 @@ namespace DesktopFolderSwitcher.Win32
         {
             if (!string.IsNullOrEmpty(previousPath))
             {
-                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSH, previousPath, IntPtr.Zero);
+                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, previousPath, IntPtr.Zero);
             }
             if (!string.IsNullOrEmpty(newPath))
             {
-                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSH, newPath, IntPtr.Zero);
+                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, newPath, IntPtr.Zero);
             }
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, IntPtr.Zero, IntPtr.Zero);
-
-            UIntPtr unused;
-            SendMessageTimeout(
-                HWND_BROADCAST,
-                WM_SETTINGCHANGE,
-                UIntPtr.Zero,
-                "Environment",
-                SMTO_ABORTIFHUNG,
-                500,
-                out unused);
 
             IntPtr defView = FindDesktopDefViewHandle();
             if (defView != IntPtr.Zero)
             {
-                SendMessage(defView, WM_COMMAND, FCIDM_SHVIEW_REFRESH, IntPtr.Zero);
+                PostMessage(defView, WM_COMMAND, FCIDM_SHVIEW_REFRESH, IntPtr.Zero);
             }
         }
 

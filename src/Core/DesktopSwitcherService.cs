@@ -68,6 +68,8 @@ namespace DesktopFolderSwitcher.Core
         private readonly IDesktopPlatform _platform;
         private readonly AppLogger _logger;
         private readonly int _restoreDelayMs;
+        private readonly object _switchLock = new object();
+        private int _switchGeneration;
 
         public AppConfig Config { get; private set; }
         public event Action DesktopStateChanged;
@@ -128,50 +130,64 @@ namespace DesktopFolderSwitcher.Core
                 return new SwitchResult(false, "目标文件夹不存在: " + normalizedTarget, GetCurrentDesktopPath(), 0);
             }
 
-            if (bindToCurrentVirtualDesktop && Config.EnableVirtualDesktopSync)
-            {
-                BindCurrentVirtualDesktop(normalizedTarget);
-            }
+            int myGen = Interlocked.Increment(ref _switchGeneration);
 
-            string currentPath = GetCurrentDesktopPath();
-            if (string.Equals(currentPath, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            lock (_switchLock)
             {
-                return new SwitchResult(true, "当前桌面已经是该目录。", currentPath, 0);
-            }
-
-            try
-            {
-                if (Config.SaveIconLayouts && !string.IsNullOrEmpty(currentPath))
+                if (myGen != Thread.VolatileRead(ref _switchGeneration))
                 {
-                    var currentIcons = _platform.CaptureIcons();
-                    if (currentIcons != null && currentIcons.Count > 0)
-                    {
-                        _layoutStore.SaveLayout(currentPath, currentIcons);
-                        _logger.Info(string.Format("Saved {0} icon positions for {1}", currentIcons.Count, currentPath));
-                    }
+                    return new SwitchResult(true, "已由更新的切换请求替代。", GetCurrentDesktopPath(), 0);
                 }
 
-                _platform.SetDesktopPath(normalizedTarget);
-                _logger.Info(string.Format("Switched desktop: {0} -> {1}", currentPath, normalizedTarget));
-
-                int restored = 0;
-                if (Config.SaveIconLayouts)
+                if (bindToCurrentVirtualDesktop && Config.EnableVirtualDesktopSync)
                 {
-                    var targetLayout = _layoutStore.GetLayout(normalizedTarget);
-                    if (targetLayout != null && targetLayout.Count > 0)
-                    {
-                        restored = RestoreLayoutReliably(targetLayout);
-                        _logger.Info(string.Format("Restored {0} icon positions for {1}", restored, normalizedTarget));
-                    }
+                    BindCurrentVirtualDesktop(normalizedTarget);
                 }
 
-                RaiseStateChanged();
-                return new SwitchResult(true, "已切换桌面到: " + normalizedTarget, normalizedTarget, restored);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("SwitchTo failed: " + normalizedTarget, ex);
-                return new SwitchResult(false, "切换失败: " + ex.Message, GetCurrentDesktopPath(), 0);
+                string currentPath = GetCurrentDesktopPath();
+                if (string.Equals(currentPath, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new SwitchResult(true, "当前桌面已经是该目录。", currentPath, 0);
+                }
+
+                try
+                {
+                    if (Config.SaveIconLayouts && !string.IsNullOrEmpty(currentPath))
+                    {
+                        var currentIcons = _platform.CaptureIcons();
+                        if (currentIcons != null && currentIcons.Count > 0)
+                        {
+                            _layoutStore.SaveLayout(currentPath, currentIcons);
+                            _logger.Info(string.Format("Saved {0} icon positions for {1}", currentIcons.Count, currentPath));
+                        }
+                    }
+
+                    _platform.SetDesktopPath(normalizedTarget);
+                    _logger.Info(string.Format("Switched desktop: {0} -> {1}", currentPath, normalizedTarget));
+
+                    int restored = 0;
+                    if (Config.SaveIconLayouts)
+                    {
+                        var targetLayout = _layoutStore.GetLayout(normalizedTarget);
+                        if (targetLayout != null && targetLayout.Count > 0)
+                        {
+                            restored = LayoutRestoreHelper.RestoreReliably(
+                                _platform,
+                                targetLayout,
+                                _restoreDelayMs,
+                                delegate { return myGen != Thread.VolatileRead(ref _switchGeneration); });
+                            _logger.Info(string.Format("Restored {0} icon positions for {1}", restored, normalizedTarget));
+                        }
+                    }
+
+                    RaiseStateChanged();
+                    return new SwitchResult(true, "已切换桌面到: " + normalizedTarget, normalizedTarget, restored);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error("SwitchTo failed: " + normalizedTarget, ex);
+                    return new SwitchResult(false, "切换失败: " + ex.Message, GetCurrentDesktopPath(), 0);
+                }
             }
         }
 
@@ -186,107 +202,23 @@ namespace DesktopFolderSwitcher.Core
 
         public SwitchResult RestoreSavedLayoutForCurrentDesktop()
         {
-            string currentPath = GetCurrentDesktopPath();
-            var saved = _layoutStore.GetLayout(currentPath);
-            if (saved == null || saved.Count == 0)
+            int myGen = Interlocked.Increment(ref _switchGeneration);
+            lock (_switchLock)
             {
-                return new SwitchResult(false, "当前目录暂无已保存的图标布局。", currentPath, 0);
-            }
-            int restored = RestoreLayoutReliably(saved);
-            _logger.Info(string.Format("Manually restored {0} icon positions for {1}", restored, currentPath));
-            return new SwitchResult(true, string.Format("已恢复 {0} 个图标位置。", restored), currentPath, restored);
-        }
-
-        private int RestoreLayoutReliably(List<IconPosition> targetLayout)
-        {
-            if (_restoreDelayMs <= 0)
-            {
-                return _platform.RestoreIcons(targetLayout);
-            }
-
-            var expectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < targetLayout.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(targetLayout[i].Name))
+                string currentPath = GetCurrentDesktopPath();
+                var saved = _layoutStore.GetLayout(currentPath);
+                if (saved == null || saved.Count == 0)
                 {
-                    expectedNames.Add(targetLayout[i].Name);
+                    return new SwitchResult(false, "当前目录暂无已保存的图标布局。", currentPath, 0);
                 }
+                int restored = LayoutRestoreHelper.RestoreReliably(
+                    _platform,
+                    saved,
+                    _restoreDelayMs,
+                    delegate { return myGen != Thread.VolatileRead(ref _switchGeneration); });
+                _logger.Info(string.Format("Manually restored {0} icon positions for {1}", restored, currentPath));
+                return new SwitchResult(true, string.Format("已恢复 {0} 个图标位置。", restored), currentPath, restored);
             }
-
-            int waited = 0;
-            int step = 150;
-            int maxWait = Math.Max(_restoreDelayMs, 1800);
-            while (waited < maxWait)
-            {
-                Thread.Sleep(step);
-                waited += step;
-                var live = _platform.CaptureIcons();
-                if (CountMatchedNames(live, expectedNames) >= Math.Min(expectedNames.Count, Math.Max(1, expectedNames.Count - 1)))
-                {
-                    break;
-                }
-            }
-
-            int restored = _platform.RestoreIcons(targetLayout);
-
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                Thread.Sleep(350);
-                var after = _platform.CaptureIcons();
-                if (!HasPositionDrift(after, targetLayout, 4))
-                {
-                    break;
-                }
-                restored = _platform.RestoreIcons(targetLayout);
-            }
-
-            return restored;
-        }
-
-        private static int CountMatchedNames(List<IconPosition> icons, HashSet<string> expectedNames)
-        {
-            if (icons == null || icons.Count == 0)
-            {
-                return 0;
-            }
-            int matched = 0;
-            for (int i = 0; i < icons.Count; i++)
-            {
-                if (expectedNames.Contains(icons[i].Name))
-                {
-                    matched++;
-                }
-            }
-            return matched;
-        }
-
-        private static bool HasPositionDrift(List<IconPosition> actual, List<IconPosition> expected, int tolerancePx)
-        {
-            if (actual == null || actual.Count == 0)
-            {
-                return false;
-            }
-            var map = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < expected.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(expected[i].Name) && !map.ContainsKey(expected[i].Name))
-                {
-                    map[expected[i].Name] = expected[i];
-                }
-            }
-            for (int i = 0; i < actual.Count; i++)
-            {
-                IconPosition target;
-                if (map.TryGetValue(actual[i].Name, out target))
-                {
-                    if (Math.Abs(actual[i].X - target.X) > tolerancePx ||
-                        Math.Abs(actual[i].Y - target.Y) > tolerancePx)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
         }
 
         public void SaveConfig()
