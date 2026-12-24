@@ -50,7 +50,7 @@ namespace DesktopFolderSwitcher.UI.Controls
                 true);
             BackColor = ThemePalette.Surface;
             Cursor = Cursors.Hand;
-            _titleFont = ThemePalette.CreateFont(10.5f, FontStyle.Bold);
+            _titleFont = ThemePalette.CreateFont(10f, FontStyle.Bold);
             _subFont = ThemePalette.CreateFont(8.5f, FontStyle.Regular);
         }
 

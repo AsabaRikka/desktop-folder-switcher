@@ -58,34 +58,28 @@ namespace DesktopFolderSwitcher.UI
             TopMost = true;
             DoubleBuffered = true;
             KeyPreview = true;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            ClientSize = new Size(380, 520);
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(380, 540);
             BackColor = ThemePalette.Surface;
             Font = ThemePalette.CreateFont(9.5f, FontStyle.Regular);
 
             _headerBar = new PopoverHeaderBar();
-            _headerBar.SetBounds(1, 1, 378, 48);
             _headerBar.SettingsClicked += delegate
             {
                 _tabs.SelectedIndex = _tabs.SelectedIndex == 0 ? 1 : 0;
             };
 
             _tabs = new SegmentedTabs("目录", "设置");
-            _tabs.SetBounds(14, 52, 352, 34);
             _tabs.SelectedIndexChanged += OnTabChanged;
 
             _cardList = new FolderCardList();
-            _cardList.SetBounds(0, 96, 380, 322);
             _cardList.ItemActivated += OnCardActivated;
             _cardList.ItemRemoveRequested += OnCardRemoveRequested;
 
             _settingsPanel = new SettingsPanel(_service, _onHotkeyChanged, ShowInlineToast);
-            _settingsPanel.SetBounds(0, 96, 380, 322);
             _settingsPanel.Visible = false;
 
             _toastLabel = new Label();
-            _toastLabel.SetBounds(14, 418, 352, 18);
             _toastLabel.Font = ThemePalette.CreateFont(8f, FontStyle.Regular);
             _toastLabel.ForeColor = ThemePalette.AccentBlue;
             _toastLabel.BackColor = ThemePalette.Surface;
@@ -93,7 +87,6 @@ namespace DesktopFolderSwitcher.UI
             _toastLabel.Visible = false;
 
             _footerBar = new PopoverFooterBar();
-            _footerBar.SetBounds(0, 436, 380, 84);
             _footerBar.RestoreOnExitChanged += OnRestoreOnExitChanged;
             _footerBar.BrowseClicked += BrowseTemporaryFolder;
             _footerBar.ExitClicked += delegate
@@ -116,11 +109,42 @@ namespace DesktopFolderSwitcher.UI
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            ApplyDpiLayout();
             WindowStyleApi.ApplyModernWindowChrome(Handle, ThemePalette.Border);
+        }
+
+        private void ApplyDpiLayout()
+        {
+            float s = DeviceDpi / 96f;
+            int w = ScalePx(380, s);
+            int h = ScalePx(540, s);
+            ClientSize = new Size(w, h);
+
+            int padX = ScalePx(14, s);
+            _headerBar.SetBounds(1, 1, w - 2, ScalePx(50, s));
+            _tabs.SetBounds(padX, ScalePx(54, s), w - padX * 2, ScalePx(36, s));
+
+            int contentTop = ScalePx(100, s);
+            int contentHeight = ScalePx(330, s);
+            _cardList.SetBounds(1, contentTop, w - 2, contentHeight);
+            _settingsPanel.SetBounds(1, contentTop, w - 2, contentHeight);
+            _settingsPanel.ApplyDpiLayout(s);
+
+            _toastLabel.SetBounds(padX, ScalePx(432, s), w - padX * 2, ScalePx(18, s));
+            _footerBar.SetBounds(1, ScalePx(452, s), w - 2, h - ScalePx(452, s) - 1);
+        }
+
+        private static int ScalePx(int logicalPx, float scale)
+        {
+            return (int)Math.Round(logicalPx * scale);
         }
 
         public void ShowPopover(bool openSettingsTab)
         {
+            if (!IsHandleCreated)
+            {
+                CreateHandle();
+            }
             _tabs.SelectedIndex = openSettingsTab ? 1 : 0;
             _toastLabel.Visible = false;
             RefreshData();
