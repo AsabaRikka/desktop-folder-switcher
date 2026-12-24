@@ -1,163 +1,173 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.IO;
 using System.Windows.Forms;
 using DesktopFolderSwitcher.Core;
 using DesktopFolderSwitcher.Models;
+using DesktopFolderSwitcher.Storage;
+using DesktopFolderSwitcher.UI.Controls;
+using DesktopFolderSwitcher.Win32;
 
 namespace DesktopFolderSwitcher.UI
 {
     public sealed class QuickSwitchForm : Form
     {
-        private sealed class SwitchOption
-        {
-            public string Title { get; set; }
-            public string FolderPath { get; set; }
-            public bool IsDefault { get; set; }
-
-            public override string ToString()
-            {
-                string prefix = IsDefault ? "[默认] " : "";
-                return string.Format("{0}{1}  —  {2}", prefix, Title, FolderPath);
-            }
-        }
+        private const int CS_DROPSHADOW = 0x00020000;
 
         private readonly DesktopSwitcherService _service;
         private readonly Action<string> _onSwitchRequested;
-        private readonly Action _onOpenManagerRequested;
+        private readonly Action _onHotkeyChanged;
+        private readonly Action _onExitRequested;
 
-        private readonly Label _statusLabel;
-        private readonly TextBox _searchBox;
-        private readonly ListBox _listBox;
-        private readonly List<SwitchOption> _allOptions = new List<SwitchOption>();
+        private readonly PopoverHeaderBar _headerBar;
+        private readonly SegmentedTabs _tabs;
+        private readonly FolderCardList _cardList;
+        private readonly SettingsPanel _settingsPanel;
+        private readonly PopoverFooterBar _footerBar;
+        private readonly Label _toastLabel;
+
+        private bool _suppressAutoHide;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
+        }
 
         public QuickSwitchForm(
             DesktopSwitcherService service,
             Action<string> onSwitchRequested,
-            Action onOpenManagerRequested)
+            Action onHotkeyChanged,
+            Action onExitRequested)
         {
             _service = service;
             _onSwitchRequested = onSwitchRequested;
-            _onOpenManagerRequested = onOpenManagerRequested;
+            _onHotkeyChanged = onHotkeyChanged;
+            _onExitRequested = onExitRequested;
 
-            Text = "桌面文件夹切换器 — 快速切换";
-            Width = 560;
-            Height = 390;
-            StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
             TopMost = true;
+            DoubleBuffered = true;
             KeyPreview = true;
-            Font = new Font("Microsoft YaHei UI", 9.5f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            ClientSize = new Size(380, 520);
+            BackColor = ThemePalette.Surface;
+            Font = ThemePalette.CreateFont(9.5f, FontStyle.Regular);
 
-            _statusLabel = new Label();
-            _statusLabel.Dock = DockStyle.Top;
-            _statusLabel.Height = 32;
-            _statusLabel.Padding = new Padding(12, 8, 12, 0);
-            _statusLabel.AutoEllipsis = true;
-
-            _searchBox = new TextBox();
-            _searchBox.Dock = DockStyle.Top;
-            _searchBox.Margin = new Padding(12, 6, 12, 6);
-            _searchBox.TextChanged += delegate { ApplyFilter(); };
-            _searchBox.KeyDown += OnSearchKeyDown;
-
-            var searchPanel = new Panel();
-            searchPanel.Dock = DockStyle.Top;
-            searchPanel.Height = 36;
-            searchPanel.Padding = new Padding(12, 4, 12, 4);
-            searchPanel.Controls.Add(_searchBox);
-
-            _listBox = new ListBox();
-            _listBox.Dock = DockStyle.Fill;
-            _listBox.IntegralHeight = false;
-            _listBox.ItemHeight = 24;
-            _listBox.DoubleClick += delegate { ConfirmSelection(); };
-            _listBox.KeyDown += OnListKeyDown;
-
-            var listPanel = new Panel();
-            listPanel.Dock = DockStyle.Fill;
-            listPanel.Padding = new Padding(12, 4, 12, 8);
-            listPanel.Controls.Add(_listBox);
-
-            var buttonPanel = new FlowLayoutPanel();
-            buttonPanel.Dock = DockStyle.Bottom;
-            buttonPanel.Height = 46;
-            buttonPanel.FlowDirection = FlowDirection.RightToLeft;
-            buttonPanel.Padding = new Padding(12, 6, 12, 6);
-
-            var switchBtn = new Button();
-            switchBtn.Text = "切换 (Enter)";
-            switchBtn.Width = 105;
-            switchBtn.Height = 30;
-            switchBtn.Click += delegate { ConfirmSelection(); };
-
-            var browseBtn = new Button();
-            browseBtn.Text = "临时选文件夹...";
-            browseBtn.Width = 120;
-            browseBtn.Height = 30;
-            browseBtn.Click += OnBrowseClicked;
-
-            var restoreBtn = new Button();
-            restoreBtn.Text = "还原默认桌面";
-            restoreBtn.Width = 110;
-            restoreBtn.Height = 30;
-            restoreBtn.Click += delegate
+            _headerBar = new PopoverHeaderBar();
+            _headerBar.SetBounds(1, 1, 378, 48);
+            _headerBar.SettingsClicked += delegate
             {
-                SwitchAndClose(_service.Config.DefaultDesktopPath);
+                _tabs.SelectedIndex = _tabs.SelectedIndex == 0 ? 1 : 0;
             };
 
-            var manageBtn = new Button();
-            manageBtn.Text = "管理与设置";
-            manageBtn.Width = 96;
-            manageBtn.Height = 30;
-            manageBtn.Click += delegate
+            _tabs = new SegmentedTabs("目录", "设置");
+            _tabs.SetBounds(14, 52, 352, 34);
+            _tabs.SelectedIndexChanged += OnTabChanged;
+
+            _cardList = new FolderCardList();
+            _cardList.SetBounds(0, 96, 380, 322);
+            _cardList.ItemActivated += OnCardActivated;
+            _cardList.ItemRemoveRequested += OnCardRemoveRequested;
+
+            _settingsPanel = new SettingsPanel(_service, _onHotkeyChanged, ShowInlineToast);
+            _settingsPanel.SetBounds(0, 96, 380, 322);
+            _settingsPanel.Visible = false;
+
+            _toastLabel = new Label();
+            _toastLabel.SetBounds(14, 418, 352, 18);
+            _toastLabel.Font = ThemePalette.CreateFont(8f, FontStyle.Regular);
+            _toastLabel.ForeColor = ThemePalette.AccentBlue;
+            _toastLabel.BackColor = ThemePalette.Surface;
+            _toastLabel.TextAlign = ContentAlignment.MiddleCenter;
+            _toastLabel.Visible = false;
+
+            _footerBar = new PopoverFooterBar();
+            _footerBar.SetBounds(0, 436, 380, 84);
+            _footerBar.RestoreOnExitChanged += OnRestoreOnExitChanged;
+            _footerBar.BrowseClicked += BrowseTemporaryFolder;
+            _footerBar.ExitClicked += delegate
             {
-                Close();
-                if (_onOpenManagerRequested != null)
-                {
-                    _onOpenManagerRequested();
-                }
+                Hide();
+                if (_onExitRequested != null) _onExitRequested();
             };
 
-            buttonPanel.Controls.Add(switchBtn);
-            buttonPanel.Controls.Add(browseBtn);
-            buttonPanel.Controls.Add(restoreBtn);
-            buttonPanel.Controls.Add(manageBtn);
-
-            Controls.Add(listPanel);
-            Controls.Add(searchPanel);
-            Controls.Add(_statusLabel);
-            Controls.Add(buttonPanel);
+            Controls.Add(_headerBar);
+            Controls.Add(_tabs);
+            Controls.Add(_cardList);
+            Controls.Add(_settingsPanel);
+            Controls.Add(_toastLabel);
+            Controls.Add(_footerBar);
 
             KeyDown += OnFormKeyDown;
-            Shown += delegate
+            Deactivate += OnFormDeactivate;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            WindowStyleApi.ApplyModernWindowChrome(Handle, ThemePalette.Border);
+        }
+
+        public void ShowPopover(bool openSettingsTab)
+        {
+            _tabs.SelectedIndex = openSettingsTab ? 1 : 0;
+            _toastLabel.Visible = false;
+            RefreshData();
+            PositionNearTray();
+
+            if (!Visible)
             {
-                RefreshData();
-                _searchBox.Focus();
-                Activate();
-            };
+                Show();
+            }
+            Activate();
+            _cardList.Focus();
         }
 
         public void RefreshData()
         {
+            _footerBar.SetRestoreOnExit(_service.Config.RestoreOnExit);
+            _settingsPanel.RefreshState();
+            BuildFolderCards();
+            Invalidate();
+        }
+
+        private void PositionNearTray()
+        {
+            Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
+            int margin = 12;
+            int x = workArea.Right - Width - margin;
+            int y = workArea.Bottom - Height - margin;
+            Location = new Point(Math.Max(workArea.Left, x), Math.Max(workArea.Top, y));
+        }
+
+        private void BuildFolderCards()
+        {
             string current = _service.GetCurrentDesktopPath();
-            bool isDefault = _service.IsUsingDefaultDesktop();
-            _statusLabel.Text = string.Format("当前桌面 ({0}): {1}", isDefault ? "默认" : "临时", current);
-            _statusLabel.ForeColor = isDefault ? Color.FromArgb(24, 90, 170) : Color.FromArgb(190, 95, 0);
+            string defaultPath = ConfigStore.NormalizePath(_service.Config.DefaultDesktopPath);
+            bool isDefaultActive = _service.IsUsingDefaultDesktop();
 
-            _allOptions.Clear();
-            if (!string.IsNullOrWhiteSpace(_service.Config.DefaultDesktopPath))
+            var items = new List<FolderCardItem>();
+            items.Add(new FolderCardItem
             {
-                _allOptions.Add(new SwitchOption
-                {
-                    Title = "默认桌面",
-                    FolderPath = _service.Config.DefaultDesktopPath,
-                    IsDefault = true
-                });
-            }
+                Title = "默认桌面",
+                Subtitle = string.Format("{0} · {1}", defaultPath, isDefaultActive ? "当前桌面" : "一键还原"),
+                FolderPath = defaultPath,
+                IsActive = isDefaultActive,
+                Kind = FolderCardKind.DefaultDesktop
+            });
 
+            bool currentInFavorites = isDefaultActive;
             for (int i = 0; i < _service.Config.Favorites.Count; i++)
             {
                 FavoriteFolder fav = _service.Config.Favorites[i];
@@ -165,107 +175,194 @@ namespace DesktopFolderSwitcher.UI
                 {
                     continue;
                 }
-                _allOptions.Add(new SwitchOption
+                string norm = ConfigStore.NormalizePath(fav.Path);
+                bool active = string.Equals(current, norm, StringComparison.OrdinalIgnoreCase);
+                if (active)
                 {
-                    Title = string.IsNullOrWhiteSpace(fav.Name) ? fav.Path : fav.Name,
-                    FolderPath = fav.Path,
-                    IsDefault = false
+                    currentInFavorites = true;
+                }
+                items.Add(new FolderCardItem
+                {
+                    Title = string.IsNullOrWhiteSpace(fav.Name) ? Path.GetFileName(norm) : fav.Name,
+                    Subtitle = active ? norm + " · 当前桌面" : norm,
+                    FolderPath = norm,
+                    IsActive = active,
+                    Kind = FolderCardKind.Favorite
                 });
             }
 
-            ApplyFilter();
+            if (!currentInFavorites && !string.IsNullOrWhiteSpace(current))
+            {
+                items.Insert(1, new FolderCardItem
+                {
+                    Title = Path.GetFileName(current),
+                    Subtitle = current + " · 临时桌面",
+                    FolderPath = current,
+                    IsActive = true,
+                    Kind = FolderCardKind.ActiveTemporary
+                });
+            }
+
+            items.Add(new FolderCardItem
+            {
+                Title = "添加常用目录",
+                Subtitle = "固定文件夹到快速切换列表...",
+                FolderPath = string.Empty,
+                IsActive = false,
+                Kind = FolderCardKind.AddAction
+            });
+
+            _cardList.SetItems(items);
         }
 
-        private void ApplyFilter()
+        private void OnTabChanged(int index)
         {
-            string keyword = (_searchBox.Text ?? string.Empty).Trim();
-            _listBox.BeginUpdate();
-            _listBox.Items.Clear();
-            for (int i = 0; i < _allOptions.Count; i++)
+            _headerBar.SettingsActive = index == 1;
+            _cardList.Visible = index == 0;
+            _settingsPanel.Visible = index == 1;
+            if (index == 1)
             {
-                var opt = _allOptions[i];
-                if (string.IsNullOrEmpty(keyword) ||
-                    opt.Title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    opt.FolderPath.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                _settingsPanel.RefreshState();
+            }
+            Invalidate();
+        }
+
+        private void OnCardActivated(FolderCardItem item)
+        {
+            if (item.Kind == FolderCardKind.AddAction)
+            {
+                AddFavoriteFolder();
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(item.FolderPath))
+            {
+                Hide();
+                if (_onSwitchRequested != null)
                 {
-                    _listBox.Items.Add(opt);
+                    _onSwitchRequested(item.FolderPath);
                 }
             }
-            if (_listBox.Items.Count > 0)
+        }
+
+        private void OnCardRemoveRequested(FolderCardItem item)
+        {
+            for (int i = _service.Config.Favorites.Count - 1; i >= 0; i--)
             {
-                _listBox.SelectedIndex = 0;
+                string favPath = ConfigStore.NormalizePath(_service.Config.Favorites[i].Path);
+                if (string.Equals(favPath, item.FolderPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    _service.Config.Favorites.RemoveAt(i);
+                }
             }
-            _listBox.EndUpdate();
+            _service.SaveConfig();
+            RefreshData();
+        }
+
+        private void AddFavoriteFolder()
+        {
+            string selected = PickFolder("选择要固定到常用列表的文件夹");
+            if (string.IsNullOrWhiteSpace(selected))
+            {
+                return;
+            }
+            string name = Path.GetFileName(selected.TrimEnd(Path.DirectorySeparatorChar));
+            _service.AddOrUpdateFavorite(string.IsNullOrWhiteSpace(name) ? selected : name, selected);
+            RefreshData();
+            ShowInlineToast("已添加常用目录: " + name, false);
+        }
+
+        private void BrowseTemporaryFolder()
+        {
+            string selected = PickFolder("选择要临时设为桌面的文件夹");
+            if (string.IsNullOrWhiteSpace(selected))
+            {
+                return;
+            }
+            Hide();
+            if (_onSwitchRequested != null)
+            {
+                _onSwitchRequested(selected);
+            }
+        }
+
+        private string PickFolder(string description)
+        {
+            _suppressAutoHide = true;
+            try
+            {
+                using (var dlg = new FolderBrowserDialog())
+                {
+                    dlg.Description = description;
+                    dlg.SelectedPath = _service.GetCurrentDesktopPath();
+                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                    {
+                        return dlg.SelectedPath;
+                    }
+                    return null;
+                }
+            }
+            finally
+            {
+                _suppressAutoHide = false;
+                if (Visible)
+                {
+                    Activate();
+                }
+            }
+        }
+
+        private void OnRestoreOnExitChanged(bool enabled)
+        {
+            _service.Config.RestoreOnExit = enabled;
+            _service.SaveConfig();
+            ShowInlineToast(enabled ? "退出时将自动还原默认桌面" : "退出时保持当前桌面", false);
+        }
+
+        private void ShowInlineToast(string text, bool isError)
+        {
+            _toastLabel.ForeColor = isError ? ThemePalette.DangerRed : ThemePalette.AccentBlue;
+            _toastLabel.Text = text;
+            _toastLabel.Visible = !string.IsNullOrWhiteSpace(text);
         }
 
         private void OnFormKeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape)
             {
-                Close();
+                Hide();
+                e.Handled = true;
+            }
+            else if (_tabs.SelectedIndex == 0 && e.KeyCode == Keys.Down)
+            {
+                _cardList.MoveFocus(1);
+                e.Handled = true;
+            }
+            else if (_tabs.SelectedIndex == 0 && e.KeyCode == Keys.Up)
+            {
+                _cardList.MoveFocus(-1);
+                e.Handled = true;
+            }
+            else if (_tabs.SelectedIndex == 0 && e.KeyCode == Keys.Enter)
+            {
+                _cardList.ActivateFocused();
                 e.Handled = true;
             }
         }
 
-        private void OnSearchKeyDown(object sender, KeyEventArgs e)
+        private void OnFormDeactivate(object sender, EventArgs e)
         {
-            if (e.KeyCode == Keys.Down && _listBox.Items.Count > 0)
+            if (!_suppressAutoHide)
             {
-                int next = Math.Min(_listBox.SelectedIndex + 1, _listBox.Items.Count - 1);
-                _listBox.SelectedIndex = next;
-                e.Handled = true;
-            }
-            else if (e.KeyCode == Keys.Up && _listBox.Items.Count > 0)
-            {
-                int prev = Math.Max(_listBox.SelectedIndex - 1, 0);
-                _listBox.SelectedIndex = prev;
-                e.Handled = true;
-            }
-            else if (e.KeyCode == Keys.Enter)
-            {
-                ConfirmSelection();
-                e.Handled = true;
-                e.SuppressKeyPress = true;
+                Hide();
             }
         }
 
-        private void OnListKeyDown(object sender, KeyEventArgs e)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            if (e.KeyCode == Keys.Enter)
+            base.OnPaint(e);
+            using (var borderPen = new Pen(ThemePalette.Border, 1f))
             {
-                ConfirmSelection();
-                e.Handled = true;
-            }
-        }
-
-        private void ConfirmSelection()
-        {
-            var selected = _listBox.SelectedItem as SwitchOption;
-            if (selected != null)
-            {
-                SwitchAndClose(selected.FolderPath);
-            }
-        }
-
-        private void OnBrowseClicked(object sender, EventArgs e)
-        {
-            using (var dlg = new FolderBrowserDialog())
-            {
-                dlg.Description = "选择要临时设为桌面的文件夹";
-                dlg.SelectedPath = _service.GetCurrentDesktopPath();
-                if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
-                {
-                    SwitchAndClose(dlg.SelectedPath);
-                }
-            }
-        }
-
-        private void SwitchAndClose(string targetPath)
-        {
-            Close();
-            if (_onSwitchRequested != null)
-            {
-                _onSwitchRequested(targetPath);
+                e.Graphics.DrawRectangle(borderPen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
             }
         }
     }

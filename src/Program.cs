@@ -47,6 +47,7 @@ namespace DesktopFolderSwitcher
                     return 0;
                 }
 
+                WindowStyleApi.EnableHighDpiAwareness();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
 

@@ -18,8 +18,7 @@ namespace DesktopFolderSwitcher.UI
         private readonly ContextMenuStrip _menu;
 
         private Icon _currentIcon;
-        private QuickSwitchForm _quickForm;
-        private ManageFavoritesForm _manageForm;
+        private QuickSwitchForm _popoverForm;
         private bool _exiting;
 
         public TrayApplicationContext(
@@ -115,27 +114,30 @@ namespace DesktopFolderSwitcher.UI
 
         private void ShowQuickSwitch()
         {
-            if (_quickForm != null && !_quickForm.IsDisposed)
-            {
-                _quickForm.RefreshData();
-                _quickForm.Activate();
-                return;
-            }
-            _quickForm = new QuickSwitchForm(_service, ExecuteSwitch, ShowManager);
-            _quickForm.FormClosed += delegate { _quickForm = null; };
-            _quickForm.Show();
+            ShowPopover(false, true);
         }
 
         private void ShowManager()
         {
-            if (_manageForm != null && !_manageForm.IsDisposed)
+            ShowPopover(true, false);
+        }
+
+        private void ShowPopover(bool openSettingsTab, bool toggleIfVisible)
+        {
+            if (_popoverForm == null || _popoverForm.IsDisposed)
             {
-                _manageForm.Activate();
+                _popoverForm = new QuickSwitchForm(
+                    _service,
+                    ExecuteSwitch,
+                    RegisterConfiguredHotkey,
+                    ExitAndCleanup);
+            }
+            if (toggleIfVisible && _popoverForm.Visible)
+            {
+                _popoverForm.Hide();
                 return;
             }
-            _manageForm = new ManageFavoritesForm(_service, RegisterConfiguredHotkey);
-            _manageForm.FormClosed += delegate { _manageForm = null; };
-            _manageForm.Show();
+            _popoverForm.ShowPopover(openSettingsTab);
         }
 
         private void ExecuteSwitch(string targetPath)
@@ -303,6 +305,10 @@ namespace DesktopFolderSwitcher.UI
                 _hotkeyWindow.Dispose();
                 _trayIcon.Visible = false;
                 _trayIcon.Dispose();
+                if (_popoverForm != null && !_popoverForm.IsDisposed)
+                {
+                    _popoverForm.Dispose();
+                }
                 if (_currentIcon != null)
                 {
                     _currentIcon.Dispose();
