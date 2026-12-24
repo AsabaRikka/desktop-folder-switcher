@@ -20,6 +20,7 @@ namespace DesktopFolderSwitcher.UI
         private readonly RoundedCardPanel _card3;
         private readonly Panel _divider1;
         private readonly Panel _divider2;
+        private readonly Panel _divider3;
 
         private readonly Label _layoutTitle;
         private readonly Label _layoutSub;
@@ -32,6 +33,10 @@ namespace DesktopFolderSwitcher.UI
         private readonly Label _vdTitle;
         private readonly Label _vdSub;
         private readonly ToggleSwitch _vdSyncToggle;
+
+        private readonly Label _instantTitle;
+        private readonly Label _instantSub;
+        private readonly ToggleSwitch _instantToggle;
 
         private readonly Label _hkTitle;
         private readonly TextBox _hotkeyBox;
@@ -78,11 +83,21 @@ namespace DesktopFolderSwitcher.UI
             _vdSyncToggle.BackColor = ThemePalette.CardWhite;
             _vdSyncToggle.CheckedChanged += OnVdSyncToggleChanged;
 
+            _divider3 = new Panel();
+            _divider3.BackColor = ThemePalette.Divider;
+
+            _instantTitle = CreateLabel("瞬切模式（关闭滑动动画）", 9.5f, FontStyle.Bold, ThemePalette.TextPrimary);
+            _instantSub = CreateLabel("关闭系统切换动画，虚拟桌面零滑屏", 8f, FontStyle.Regular, ThemePalette.TextSecondary);
+            _instantToggle = new ToggleSwitch();
+            _instantToggle.BackColor = ThemePalette.CardWhite;
+            _instantToggle.CheckedChanged += OnInstantToggleChanged;
+
             _card1.Controls.AddRange(new Control[]
             {
                 _layoutTitle, _layoutSub, _layoutToggle, _divider1,
                 _menuTitle, _menuSub, _contextMenuToggle, _divider2,
-                _vdTitle, _vdSub, _vdSyncToggle
+                _vdTitle, _vdSub, _vdSyncToggle, _divider3,
+                _instantTitle, _instantSub, _instantToggle
             });
 
             _card2 = new RoundedCardPanel();
@@ -128,7 +143,7 @@ namespace DesktopFolderSwitcher.UI
             int toggleH = S(24, s);
             int textW = cardW - innerPad * 2 - toggleW - S(8, s);
 
-            _card1.SetBounds(padX, S(4, s), cardW, S(174, s));
+            _card1.SetBounds(padX, S(4, s), cardW, S(232, s));
             _layoutTitle.SetBounds(innerPad, S(10, s), textW, S(20, s));
             _layoutSub.SetBounds(innerPad, S(31, s), textW, S(18, s));
             _layoutToggle.SetBounds(cardW - innerPad - toggleW, S(17, s), toggleW, toggleH);
@@ -145,7 +160,13 @@ namespace DesktopFolderSwitcher.UI
             _vdSub.SetBounds(innerPad, S(147, s), textW, S(18, s));
             _vdSyncToggle.SetBounds(cardW - innerPad - toggleW, S(133, s), toggleW, toggleH);
 
-            _card2.SetBounds(padX, S(188, s), cardW, S(100, s));
+            _divider3.SetBounds(innerPad, S(174, s), cardW - innerPad * 2, 1);
+
+            _instantTitle.SetBounds(innerPad, S(184, s), textW, S(20, s));
+            _instantSub.SetBounds(innerPad, S(205, s), textW, S(18, s));
+            _instantToggle.SetBounds(cardW - innerPad - toggleW, S(191, s), toggleW, toggleH);
+
+            _card2.SetBounds(padX, S(246, s), cardW, S(100, s));
             _hkTitle.SetBounds(innerPad, S(12, s), cardW - innerPad * 2, S(22, s));
             int btnW = S(84, s);
             int boxW = cardW - innerPad * 2 - btnW - S(10, s);
@@ -153,7 +174,7 @@ namespace DesktopFolderSwitcher.UI
             _applyBtn.SetBounds(innerPad + boxW + S(10, s), S(39, s), btnW, S(28, s));
             _hotkeyFeedback.SetBounds(innerPad, S(74, s), cardW - innerPad * 2, S(18, s));
 
-            _card3.SetBounds(padX, S(298, s), cardW, S(74, s));
+            _card3.SetBounds(padX, S(356, s), cardW, S(74, s));
             _defTitle.SetBounds(innerPad, S(12, s), cardW - innerPad * 2, S(22, s));
             _defaultPathValue.SetBounds(innerPad, S(38, s), cardW - innerPad * 2, S(22, s));
         }
@@ -163,6 +184,7 @@ namespace DesktopFolderSwitcher.UI
             _layoutToggle.SetCheckedSilent(_service.Config.SaveIconLayouts);
             _contextMenuToggle.SetCheckedSilent(ContextMenuRegistry.IsInstalled());
             _vdSyncToggle.SetCheckedSilent(_service.Config.EnableVirtualDesktopSync);
+            _instantToggle.SetCheckedSilent(!WindowStyleApi.GetClientAreaAnimation());
             _hotkeyBox.Text = _service.Config.Hotkey;
             _defaultPathValue.Text = _service.Config.DefaultDesktopPath;
         }
@@ -194,6 +216,18 @@ namespace DesktopFolderSwitcher.UI
             _service.Config.EnableVirtualDesktopSync = enabled;
             _service.SaveConfig();
             NotifyToast(enabled ? "已开启虚拟桌面自动联动" : "已关闭虚拟桌面自动联动", false);
+        }
+
+        private void OnInstantToggleChanged(bool instantEnabled)
+        {
+            bool ok = WindowStyleApi.SetClientAreaAnimation(!instantEnabled);
+            if (!ok)
+            {
+                _instantToggle.SetCheckedSilent(!WindowStyleApi.GetClientAreaAnimation());
+                NotifyToast("修改系统动画设置失败", true);
+                return;
+            }
+            NotifyToast(instantEnabled ? "已开启瞬切模式（关闭系统滑动动画）" : "已恢复 Windows 系统动画", false);
         }
 
         private void OnContextMenuToggleChanged(bool enabled)

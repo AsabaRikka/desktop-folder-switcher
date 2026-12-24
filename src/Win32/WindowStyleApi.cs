@@ -10,6 +10,10 @@ namespace DesktopFolderSwitcher.Win32
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWCP_ROUND = 2;
+        private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
+        private const uint SPI_SETCLIENTAREAANIMATION = 0x1043;
+        private const uint SPIF_UPDATEINIFILE = 0x01;
+        private const uint SPIF_SENDCHANGE = 0x02;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -22,6 +26,20 @@ namespace DesktopFolderSwitcher.Win32
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForSystem();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(
+            uint uiAction,
+            uint uiParam,
+            ref bool pvParam,
+            uint fWinIni);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(
+            uint uiAction,
+            uint uiParam,
+            IntPtr pvParam,
+            uint fWinIni);
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(
@@ -79,6 +97,36 @@ namespace DesktopFolderSwitcher.Win32
             catch
             {
                 return 1f;
+            }
+        }
+
+        public static bool GetClientAreaAnimation()
+        {
+            bool enabled = true;
+            try
+            {
+                SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, ref enabled, 0);
+            }
+            catch
+            {
+                return true;
+            }
+            return enabled;
+        }
+
+        public static bool SetClientAreaAnimation(bool enabled)
+        {
+            try
+            {
+                return SystemParametersInfo(
+                    SPI_SETCLIENTAREAANIMATION,
+                    0,
+                    enabled ? new IntPtr(1) : IntPtr.Zero,
+                    SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+            }
+            catch
+            {
+                return false;
             }
         }
 

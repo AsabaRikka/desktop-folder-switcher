@@ -108,7 +108,6 @@ namespace DesktopFolderSwitcher.UI
             int seq = Interlocked.Increment(ref _vdDebounceSeq);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Thread.Sleep(120);
                 if (_exiting || seq != Thread.VolatileRead(ref _vdDebounceSeq))
                 {
                     return;

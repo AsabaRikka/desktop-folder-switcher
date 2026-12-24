@@ -33,8 +33,8 @@ namespace DesktopFolderSwitcher.Core
 
             int targetThreshold = Math.Min(expectedNames.Count, Math.Max(1, expectedNames.Count - 1));
             int waited = 0;
-            int step = 50;
-            int budget = Math.Max(maxWaitMs, 1200);
+            int step = 25;
+            int budget = Math.Max(maxWaitMs, 1000);
 
             while (waited < budget)
             {
@@ -50,9 +50,9 @@ namespace DesktopFolderSwitcher.Core
                 {
                     break;
                 }
-                if (waited >= 400)
+                if (waited >= 250)
                 {
-                    step = 100;
+                    step = 75;
                 }
             }
 
