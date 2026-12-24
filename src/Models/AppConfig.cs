@@ -27,6 +27,28 @@ namespace DesktopFolderSwitcher.Models
     }
 
     [DataContract]
+    public sealed class VirtualDesktopBinding
+    {
+        [DataMember(Name = "desktopId")]
+        public string DesktopId { get; set; }
+
+        [DataMember(Name = "folderPath")]
+        public string FolderPath { get; set; }
+
+        public VirtualDesktopBinding()
+        {
+            DesktopId = string.Empty;
+            FolderPath = string.Empty;
+        }
+
+        public VirtualDesktopBinding(string desktopId, string folderPath)
+        {
+            DesktopId = desktopId ?? string.Empty;
+            FolderPath = folderPath ?? string.Empty;
+        }
+    }
+
+    [DataContract]
     public sealed class AppConfig
     {
         [DataMember(Name = "defaultDesktopPath")]
@@ -38,19 +60,27 @@ namespace DesktopFolderSwitcher.Models
         [DataMember(Name = "saveIconLayouts")]
         public bool SaveIconLayouts { get; set; }
 
+        [DataMember(Name = "enableVirtualDesktopSync")]
+        public bool EnableVirtualDesktopSync { get; set; }
+
         [DataMember(Name = "hotkey")]
         public string Hotkey { get; set; }
 
         [DataMember(Name = "favorites")]
         public List<FavoriteFolder> Favorites { get; set; }
 
+        [DataMember(Name = "virtualDesktopBindings")]
+        public List<VirtualDesktopBinding> VirtualDesktopBindings { get; set; }
+
         public AppConfig()
         {
             DefaultDesktopPath = string.Empty;
             RestoreOnExit = true;
             SaveIconLayouts = true;
+            EnableVirtualDesktopSync = true;
             Hotkey = "Ctrl+Alt+D";
             Favorites = new List<FavoriteFolder>();
+            VirtualDesktopBindings = new List<VirtualDesktopBinding>();
         }
 
         public void EnsureDefaults()
@@ -58,6 +88,10 @@ namespace DesktopFolderSwitcher.Models
             if (Favorites == null)
             {
                 Favorites = new List<FavoriteFolder>();
+            }
+            if (VirtualDesktopBindings == null)
+            {
+                VirtualDesktopBindings = new List<VirtualDesktopBinding>();
             }
             if (string.IsNullOrWhiteSpace(Hotkey))
             {

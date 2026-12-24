@@ -54,7 +54,9 @@ namespace DesktopFolderSwitcher.Tests
             Run("HotkeyParser_ValidAndInvalidInputs", TestHotkeyParser);
             Run("CommandLineParser_ParsesSwitchAndFlags", TestCommandLineParser);
             Run("Service_SwitchSavesAndRestoresLayoutsAndRestoresDefault", TestSwitcherService);
+            Run("Service_VirtualDesktopBindingAndAutoSync", TestVirtualDesktopBinding);
             Run("Win32ReadOnly_ReadsRealDesktopPathAndIconListView", TestWin32ReadOnly);
+            Run("Win32ReadOnly_ReadsVirtualDesktopsFromRegistry", TestVirtualDesktopsReadOnly);
 
             Console.WriteLine(string.Format("Summary: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -214,6 +216,54 @@ namespace DesktopFolderSwitcher.Tests
             {
                 Directory.Delete(root, true);
             }
+        }
+
+        private static void TestVirtualDesktopBinding()
+        {
+            string root = CreateTempDir();
+            try
+            {
+                string defaultDir = Path.Combine(root, "DefaultDesk");
+                string vd2Dir = Path.Combine(root, "WorkDesk");
+                Directory.CreateDirectory(defaultDir);
+                Directory.CreateDirectory(vd2Dir);
+
+                var platform = new FakeDesktopPlatform();
+                platform.CurrentPath = defaultDir;
+
+                var configStore = new ConfigStore(Path.Combine(root, "config.json"));
+                var layoutStore = new LayoutStore(Path.Combine(root, "layouts.json"));
+                var logger = new AppLogger(Path.Combine(root, "app.log"));
+                var service = new DesktopSwitcherService(configStore, layoutStore, platform, logger, 0);
+
+                string vd1 = "{11111111-1111-1111-1111-111111111111}";
+                string vd2 = "{22222222-2222-2222-2222-222222222222}";
+                service.SetVirtualDesktopBinding(vd2, vd2Dir);
+
+                var rSwitch = service.HandleVirtualDesktopChanged(vd2);
+                Assert(rSwitch != null && rSwitch.Success, "Should switch to bound folder for vd2.");
+                Assert(string.Equals(platform.CurrentPath, vd2Dir, StringComparison.OrdinalIgnoreCase), "Active path should be vd2Dir.");
+
+                var rBack = service.HandleVirtualDesktopChanged(vd1);
+                Assert(rBack != null && rBack.Success, "Unbound vd1 should fall back to default desktop.");
+                Assert(string.Equals(platform.CurrentPath, defaultDir, StringComparison.OrdinalIgnoreCase), "Active path should be defaultDir.");
+
+                service.Config.EnableVirtualDesktopSync = false;
+                var rDisabled = service.HandleVirtualDesktopChanged(vd2);
+                Assert(rDisabled == null, "Disabled sync should not trigger switch.");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        private static void TestVirtualDesktopsReadOnly()
+        {
+            string currentId = VirtualDesktopWatcher.GetCurrentVirtualDesktopId();
+            var list = VirtualDesktopWatcher.GetVirtualDesktops();
+            Assert(list != null, "Virtual desktops list should not be null.");
+            Console.WriteLine(string.Format("  -> Virtual desktops count: {0}, current: {1}", list.Count, currentId));
         }
 
         private static void TestWin32ReadOnly()

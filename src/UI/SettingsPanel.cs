@@ -19,6 +19,7 @@ namespace DesktopFolderSwitcher.UI
         private readonly RoundedCardPanel _card2;
         private readonly RoundedCardPanel _card3;
         private readonly Panel _divider1;
+        private readonly Panel _divider2;
 
         private readonly Label _layoutTitle;
         private readonly Label _layoutSub;
@@ -27,6 +28,10 @@ namespace DesktopFolderSwitcher.UI
         private readonly Label _menuTitle;
         private readonly Label _menuSub;
         private readonly ToggleSwitch _contextMenuToggle;
+
+        private readonly Label _vdTitle;
+        private readonly Label _vdSub;
+        private readonly ToggleSwitch _vdSyncToggle;
 
         private readonly Label _hkTitle;
         private readonly TextBox _hotkeyBox;
@@ -64,10 +69,20 @@ namespace DesktopFolderSwitcher.UI
             _contextMenuToggle.BackColor = ThemePalette.CardWhite;
             _contextMenuToggle.CheckedChanged += OnContextMenuToggleChanged;
 
+            _divider2 = new Panel();
+            _divider2.BackColor = ThemePalette.Divider;
+
+            _vdTitle = CreateLabel("虚拟桌面联动", 9.5f, FontStyle.Bold, ThemePalette.TextPrimary);
+            _vdSub = CreateLabel("随 Win+Ctrl+←/→ 自动切换绑定目录", 8f, FontStyle.Regular, ThemePalette.TextSecondary);
+            _vdSyncToggle = new ToggleSwitch();
+            _vdSyncToggle.BackColor = ThemePalette.CardWhite;
+            _vdSyncToggle.CheckedChanged += OnVdSyncToggleChanged;
+
             _card1.Controls.AddRange(new Control[]
             {
                 _layoutTitle, _layoutSub, _layoutToggle, _divider1,
-                _menuTitle, _menuSub, _contextMenuToggle
+                _menuTitle, _menuSub, _contextMenuToggle, _divider2,
+                _vdTitle, _vdSub, _vdSyncToggle
             });
 
             _card2 = new RoundedCardPanel();
@@ -106,13 +121,14 @@ namespace DesktopFolderSwitcher.UI
         public void ApplyDpiLayout(float s)
         {
             int padX = S(14, s);
-            int cardW = Math.Max(S(350, s), Width - padX * 2);
+            int scrollReserve = S(16, s);
+            int cardW = Math.Max(S(334, s), Width - padX * 2 - scrollReserve);
             int innerPad = S(14, s);
             int toggleW = S(44, s);
             int toggleH = S(24, s);
             int textW = cardW - innerPad * 2 - toggleW - S(8, s);
 
-            _card1.SetBounds(padX, S(4, s), cardW, S(116, s));
+            _card1.SetBounds(padX, S(4, s), cardW, S(174, s));
             _layoutTitle.SetBounds(innerPad, S(10, s), textW, S(20, s));
             _layoutSub.SetBounds(innerPad, S(31, s), textW, S(18, s));
             _layoutToggle.SetBounds(cardW - innerPad - toggleW, S(17, s), toggleW, toggleH);
@@ -123,7 +139,13 @@ namespace DesktopFolderSwitcher.UI
             _menuSub.SetBounds(innerPad, S(89, s), textW, S(18, s));
             _contextMenuToggle.SetBounds(cardW - innerPad - toggleW, S(75, s), toggleW, toggleH);
 
-            _card2.SetBounds(padX, S(130, s), cardW, S(100, s));
+            _divider2.SetBounds(innerPad, S(116, s), cardW - innerPad * 2, 1);
+
+            _vdTitle.SetBounds(innerPad, S(126, s), textW, S(20, s));
+            _vdSub.SetBounds(innerPad, S(147, s), textW, S(18, s));
+            _vdSyncToggle.SetBounds(cardW - innerPad - toggleW, S(133, s), toggleW, toggleH);
+
+            _card2.SetBounds(padX, S(188, s), cardW, S(100, s));
             _hkTitle.SetBounds(innerPad, S(12, s), cardW - innerPad * 2, S(22, s));
             int btnW = S(84, s);
             int boxW = cardW - innerPad * 2 - btnW - S(10, s);
@@ -131,7 +153,7 @@ namespace DesktopFolderSwitcher.UI
             _applyBtn.SetBounds(innerPad + boxW + S(10, s), S(39, s), btnW, S(28, s));
             _hotkeyFeedback.SetBounds(innerPad, S(74, s), cardW - innerPad * 2, S(18, s));
 
-            _card3.SetBounds(padX, S(240, s), cardW, S(74, s));
+            _card3.SetBounds(padX, S(298, s), cardW, S(74, s));
             _defTitle.SetBounds(innerPad, S(12, s), cardW - innerPad * 2, S(22, s));
             _defaultPathValue.SetBounds(innerPad, S(38, s), cardW - innerPad * 2, S(22, s));
         }
@@ -140,6 +162,7 @@ namespace DesktopFolderSwitcher.UI
         {
             _layoutToggle.SetCheckedSilent(_service.Config.SaveIconLayouts);
             _contextMenuToggle.SetCheckedSilent(ContextMenuRegistry.IsInstalled());
+            _vdSyncToggle.SetCheckedSilent(_service.Config.EnableVirtualDesktopSync);
             _hotkeyBox.Text = _service.Config.Hotkey;
             _defaultPathValue.Text = _service.Config.DefaultDesktopPath;
         }
@@ -164,6 +187,13 @@ namespace DesktopFolderSwitcher.UI
             _service.Config.SaveIconLayouts = enabled;
             _service.SaveConfig();
             NotifyToast(enabled ? "已开启桌面图标布局记忆" : "已关闭桌面图标布局记忆", false);
+        }
+
+        private void OnVdSyncToggleChanged(bool enabled)
+        {
+            _service.Config.EnableVirtualDesktopSync = enabled;
+            _service.SaveConfig();
+            NotifyToast(enabled ? "已开启虚拟桌面自动联动" : "已关闭虚拟桌面自动联动", false);
         }
 
         private void OnContextMenuToggleChanged(bool enabled)

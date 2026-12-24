@@ -20,7 +20,10 @@ namespace DesktopFolderSwitcher.UI.Controls
         public string Title { get; set; }
         public string Subtitle { get; set; }
         public string FolderPath { get; set; }
+        public string Tag { get; set; }
         public bool IsActive { get; set; }
+        public bool CanRemove { get; set; }
+        public string RemoveMenuText { get; set; }
         public FolderCardKind Kind { get; set; }
     }
 
@@ -274,10 +277,11 @@ namespace DesktopFolderSwitcher.UI.Controls
             {
                 RaiseActivated(item);
             }
-            else if (e.Button == MouseButtons.Right && item.Kind == FolderCardKind.Favorite)
+            else if (e.Button == MouseButtons.Right && (item.Kind == FolderCardKind.Favorite || item.CanRemove))
             {
                 var menu = new ContextMenuStrip();
-                var remove = new ToolStripMenuItem("从常用列表移除");
+                string label = string.IsNullOrWhiteSpace(item.RemoveMenuText) ? "从常用列表移除" : item.RemoveMenuText;
+                var remove = new ToolStripMenuItem(label);
                 remove.Click += delegate
                 {
                     var handler = ItemRemoveRequested;

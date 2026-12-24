@@ -305,6 +305,65 @@ namespace DesktopFolderSwitcher.Core
             SaveConfig();
         }
 
+        public string GetBoundFolderForVirtualDesktop(string desktopId)
+        {
+            if (!string.IsNullOrWhiteSpace(desktopId) && Config.VirtualDesktopBindings != null)
+            {
+                for (int i = 0; i < Config.VirtualDesktopBindings.Count; i++)
+                {
+                    var binding = Config.VirtualDesktopBindings[i];
+                    if (binding != null &&
+                        string.Equals(binding.DesktopId, desktopId, StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(binding.FolderPath))
+                    {
+                        return ConfigStore.NormalizePath(binding.FolderPath);
+                    }
+                }
+            }
+            return string.Empty;
+        }
+
+        public void SetVirtualDesktopBinding(string desktopId, string folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(desktopId))
+            {
+                return;
+            }
+            string normalized = string.IsNullOrWhiteSpace(folderPath)
+                ? string.Empty
+                : ConfigStore.NormalizePath(folderPath);
+
+            for (int i = Config.VirtualDesktopBindings.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(Config.VirtualDesktopBindings[i].DesktopId, desktopId, StringComparison.OrdinalIgnoreCase))
+                {
+                    Config.VirtualDesktopBindings.RemoveAt(i);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                Config.VirtualDesktopBindings.Add(new VirtualDesktopBinding(desktopId, normalized));
+            }
+            SaveConfig();
+        }
+
+        public SwitchResult HandleVirtualDesktopChanged(string newDesktopId)
+        {
+            if (!Config.EnableVirtualDesktopSync || string.IsNullOrWhiteSpace(newDesktopId))
+            {
+                return null;
+            }
+            string bound = GetBoundFolderForVirtualDesktop(newDesktopId);
+            string target = string.IsNullOrEmpty(bound) ? Config.DefaultDesktopPath : bound;
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                return null;
+            }
+            _logger.Info(string.Format("Virtual desktop switched to {0} -> target {1}", newDesktopId, target));
+            return SwitchTo(target);
+        }
+
         private void RaiseStateChanged()
         {
             var handler = DesktopStateChanged;

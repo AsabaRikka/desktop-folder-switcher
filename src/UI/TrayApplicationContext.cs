@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using DesktopFolderSwitcher.Core;
@@ -15,6 +16,8 @@ namespace DesktopFolderSwitcher.UI
         private readonly AppLogger _logger;
         private readonly NotifyIcon _trayIcon;
         private readonly HotkeyWindow _hotkeyWindow;
+        private readonly VirtualDesktopWatcher _vdWatcher;
+        private readonly SynchronizationContext _uiContext;
         private readonly ContextMenuStrip _menu;
 
         private Icon _currentIcon;
@@ -35,9 +38,15 @@ namespace DesktopFolderSwitcher.UI
             _trayIcon.Visible = true;
             _trayIcon.MouseClick += OnTrayMouseClick;
 
+            _uiContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             _hotkeyWindow = new HotkeyWindow();
             _hotkeyWindow.HotkeyPressed += ShowQuickSwitch;
             _hotkeyWindow.IpcMessageReceived += HandleIpcMessage;
+
+            _vdWatcher = new VirtualDesktopWatcher();
+            _vdWatcher.CurrentDesktopChanged += OnVirtualDesktopChangedBackground;
+            _vdWatcher.DesktopListChanged += OnVirtualDesktopListChangedBackground;
+            _vdWatcher.Start();
 
             _service.DesktopStateChanged += RefreshTrayState;
             SystemEvents.SessionEnding += OnSessionEnding;
@@ -80,6 +89,37 @@ namespace DesktopFolderSwitcher.UI
             {
                 _logger.Info("Registered hotkey: " + _service.Config.Hotkey);
             }
+        }
+
+        private void OnVirtualDesktopChangedBackground(string newDesktopId)
+        {
+            _uiContext.Post(delegate
+            {
+                if (_exiting)
+                {
+                    return;
+                }
+                var result = _service.HandleVirtualDesktopChanged(newDesktopId);
+                if (result != null && !result.Success)
+                {
+                    ShowBalloon("虚拟桌面联动失败", result.Message, ToolTipIcon.Warning);
+                }
+                if (_popoverForm != null && !_popoverForm.IsDisposed && _popoverForm.Visible)
+                {
+                    _popoverForm.RefreshData();
+                }
+            }, null);
+        }
+
+        private void OnVirtualDesktopListChangedBackground()
+        {
+            _uiContext.Post(delegate
+            {
+                if (_popoverForm != null && !_popoverForm.IsDisposed && _popoverForm.Visible)
+                {
+                    _popoverForm.RefreshData();
+                }
+            }, null);
         }
 
         private void HandleIpcMessage(string message)
@@ -310,6 +350,7 @@ namespace DesktopFolderSwitcher.UI
             {
                 SystemEvents.SessionEnding -= OnSessionEnding;
                 _service.DesktopStateChanged -= RefreshTrayState;
+                _vdWatcher.Dispose();
                 _hotkeyWindow.Dispose();
                 _trayIcon.Visible = false;
                 _trayIcon.Dispose();

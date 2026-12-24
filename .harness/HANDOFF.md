@@ -1,37 +1,38 @@
 # HANDOFF.md
 
 ## 目标与验收条件
-- 目标：将桌面文件夹切换器 UI 全面重构为现代托盘弹出卡片风格（参照 CC Switch 风格：无原生标题栏、Win11 DWM 原生圆角阴影、Per-Monitor V2 高 DPI 清晰渲染、胶囊分段切换器、圆形矢量图标卡片行、iOS/Fluent 拨动开关与内置设置页）。
+- 目标：支持 Windows 原生虚拟桌面与不同文件夹的绑定联动（随 `Win+Ctrl+←/→` 自动切换桌面目录与图标布局），并重新打包 `v1.1.0` 绿色便携版。
 - 验收条件：
-  - `csc.exe` `/platform:x64` 零报错编译出 `build/DesktopFolderSwitcher.exe`。
-  - 自动化测试全部通过。
-  - 所有手写源码文件按职责拆分且均低于 400 行（当前最大 369 行）。
+  - `scripts/build.ps1` 编译 25 个 C# 文件零报错。
+  - `scripts/test.ps1` 8/8 测试全部通过（含虚拟桌面绑定编排测试与本机注册表只读读取）。
+  - 所有手写源码均低于 400 行（当前最大 391 行）。
+  - 产出干净的 `dist/DesktopFolderSwitcher-v1.1.0-win-x64.zip`。
 
 ## 分支与验证基线
-- 分支：`master`（基于 `e068105` 提交 UI 重构）
+- 分支：`master`
 - 验证命令与结果：
-  - `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1`：退出码 0（23 个 C# 文件）。
-  - `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1`：退出码 0，6/6 通过。
-  - 已启动新版 `build\DesktopFolderSwitcher.exe --show` 供用户现场查看右下角托盘弹出卡片。
+  - `scripts/build.ps1`：退出码 0（25 个 C# 文件）。
+  - `scripts/test.ps1`：退出码 0，8/8 通过（实测读取到 2 个虚拟桌面）。
+  - `scripts/package.ps1 -Version 1.1.0`：产出干净便携 zip 包。
 
 ## Done
-- 新增 `src/Win32/WindowStyleApi.cs`：启用 Per-Monitor V2 高 DPI 感知与 Win11 DWM 圆角/边框色。
-- 新增 `src/UI/ThemePalette.cs`：统一浅色大厂色板、圆角绘制与高精抗锯齿矢量图标。
-- 新增 `src/UI/Controls/` 自绘组件库：`SegmentedTabs`、`ToggleSwitch`、`FolderCardList`、`PopoverHeaderBar`、`PopoverFooterBar`。
-- 新增 `src/UI/SettingsPanel.cs`：内嵌卡片式设置页（图标布局开关、HKCU 右键菜单开关、全局快捷键、默认桌面路径展示），移除旧版 `ManageFavoritesForm.cs`。
-- 重构 `src/UI/QuickSwitchForm.cs` 与 `src/UI/TrayApplicationContext.cs`：贴靠右下角托盘、失焦自动收起、支持键盘上下与回车秒切。
+- 扩展 `src/Models/AppConfig.cs`：`EnableVirtualDesktopSync` 与 `VirtualDesktopBindings`。
+- 新增 `src/Win32/VirtualDesktopWatcher.cs`：通过 `RegNotifyChangeKeyValue` 监听 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops`，零轮询、无未公开 COM 依赖。
+- 扩展 `src/Core/DesktopSwitcherService.cs`：虚拟桌面绑定存取与自动切换联动。
+- 新增 `src/UI/Controls/VirtualDesktopPanel.cs`，升级 `QuickSwitchForm` 胶囊分页为「目录 / 虚拟桌面 / 设置」，在 `SettingsPanel` 新增「虚拟桌面联动」开关，接入 `TrayApplicationContext`。
+- 补充 `tests/SwitcherTests.cs` 2 个虚拟桌面相关测试用例。
 
 ## Pending
-- 用户实机交互体验后按需微调配色、字号或动画细节。
+- 无。
 
 ## Blockers
 - 无。
 
 ## 受保护的用户改动
-- `configs/config.json`（运行期自动生成的用户本地配置，已在 `.gitignore` 忽略）。
+- `configs/config.json`、`configs/layouts.json`（运行期本地数据，已被 `.gitignore` 忽略）。
 
 ## 下一会话第一条安全验证命令
 ```powershell
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
-预期结果：编译并运行 6 个测试全部 `[PASS]`，退出码 0。
+预期结果：8/8 测试全部 `[PASS]`，退出码 0。

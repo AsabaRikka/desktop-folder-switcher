@@ -25,6 +25,7 @@ namespace DesktopFolderSwitcher.UI
         private readonly PopoverHeaderBar _headerBar;
         private readonly SegmentedTabs _tabs;
         private readonly FolderCardList _cardList;
+        private readonly VirtualDesktopPanel _virtualDesktopPanel;
         private readonly SettingsPanel _settingsPanel;
         private readonly PopoverFooterBar _footerBar;
         private readonly Label _toastLabel;
@@ -64,17 +65,17 @@ namespace DesktopFolderSwitcher.UI
             Font = ThemePalette.CreateFont(9.5f, FontStyle.Regular);
 
             _headerBar = new PopoverHeaderBar();
-            _headerBar.SettingsClicked += delegate
-            {
-                _tabs.SelectedIndex = _tabs.SelectedIndex == 0 ? 1 : 0;
-            };
+            _headerBar.SettingsClicked += delegate { _tabs.SelectedIndex = _tabs.SelectedIndex == 2 ? 0 : 2; };
 
-            _tabs = new SegmentedTabs("目录", "设置");
+            _tabs = new SegmentedTabs("目录", "虚拟桌面", "设置");
             _tabs.SelectedIndexChanged += OnTabChanged;
 
             _cardList = new FolderCardList();
             _cardList.ItemActivated += OnCardActivated;
             _cardList.ItemRemoveRequested += OnCardRemoveRequested;
+
+            _virtualDesktopPanel = new VirtualDesktopPanel(_service, PickFolder, ShowInlineToast);
+            _virtualDesktopPanel.Visible = false;
 
             _settingsPanel = new SettingsPanel(_service, _onHotkeyChanged, ShowInlineToast);
             _settingsPanel.Visible = false;
@@ -95,12 +96,7 @@ namespace DesktopFolderSwitcher.UI
                 if (_onExitRequested != null) _onExitRequested();
             };
 
-            Controls.Add(_headerBar);
-            Controls.Add(_tabs);
-            Controls.Add(_cardList);
-            Controls.Add(_settingsPanel);
-            Controls.Add(_toastLabel);
-            Controls.Add(_footerBar);
+            Controls.AddRange(new Control[] { _headerBar, _tabs, _cardList, _virtualDesktopPanel, _settingsPanel, _toastLabel, _footerBar });
 
             KeyDown += OnFormKeyDown;
             Deactivate += OnFormDeactivate;
@@ -127,6 +123,8 @@ namespace DesktopFolderSwitcher.UI
             int contentTop = ScalePx(100, s);
             int contentHeight = ScalePx(330, s);
             _cardList.SetBounds(1, contentTop, w - 2, contentHeight);
+            _virtualDesktopPanel.SetBounds(1, contentTop, w - 2, contentHeight);
+            _virtualDesktopPanel.ApplyDpiLayout(s);
             _settingsPanel.SetBounds(1, contentTop, w - 2, contentHeight);
             _settingsPanel.ApplyDpiLayout(s);
 
@@ -145,7 +143,7 @@ namespace DesktopFolderSwitcher.UI
             {
                 CreateHandle();
             }
-            _tabs.SelectedIndex = openSettingsTab ? 1 : 0;
+            _tabs.SelectedIndex = openSettingsTab ? 2 : 0;
             _toastLabel.Visible = false;
             RefreshData();
             PositionNearTray();
@@ -161,6 +159,7 @@ namespace DesktopFolderSwitcher.UI
         public void RefreshData()
         {
             _footerBar.SetRestoreOnExit(_service.Config.RestoreOnExit);
+            _virtualDesktopPanel.RefreshList();
             _settingsPanel.RefreshState();
             BuildFolderCards();
             Invalidate();
@@ -241,13 +240,12 @@ namespace DesktopFolderSwitcher.UI
 
         private void OnTabChanged(int index)
         {
-            _headerBar.SettingsActive = index == 1;
+            _headerBar.SettingsActive = index == 2;
             _cardList.Visible = index == 0;
-            _settingsPanel.Visible = index == 1;
-            if (index == 1)
-            {
-                _settingsPanel.RefreshState();
-            }
+            _virtualDesktopPanel.Visible = index == 1;
+            _settingsPanel.Visible = index == 2;
+            if (index == 1) _virtualDesktopPanel.RefreshList();
+            else if (index == 2) _settingsPanel.RefreshState();
             Invalidate();
         }
 
