@@ -74,6 +74,17 @@ namespace DesktopFolderSwitcher.Models
 
         public AppConfig()
         {
+            InitDefaults();
+        }
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            InitDefaults();
+        }
+
+        private void InitDefaults()
+        {
             DefaultDesktopPath = string.Empty;
             RestoreOnExit = true;
             SaveIconLayouts = true;

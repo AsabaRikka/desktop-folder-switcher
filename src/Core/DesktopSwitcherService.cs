@@ -14,6 +14,7 @@ namespace DesktopFolderSwitcher.Core
         void SetDesktopPath(string targetPath);
         List<IconPosition> CaptureIcons();
         int RestoreIcons(IList<IconPosition> savedIcons);
+        string GetCurrentVirtualDesktopId();
     }
 
     public sealed class Win32DesktopPlatform : IDesktopPlatform
@@ -36,6 +37,11 @@ namespace DesktopFolderSwitcher.Core
         public int RestoreIcons(IList<IconPosition> savedIcons)
         {
             return DesktopIconApi.RestoreIcons(savedIcons);
+        }
+
+        public string GetCurrentVirtualDesktopId()
+        {
+            return VirtualDesktopWatcher.GetCurrentVirtualDesktopId();
         }
     }
 
@@ -97,6 +103,11 @@ namespace DesktopFolderSwitcher.Core
 
         public SwitchResult SwitchTo(string targetFolderPath)
         {
+            return SwitchToInternal(targetFolderPath, true);
+        }
+
+        private SwitchResult SwitchToInternal(string targetFolderPath, bool bindToCurrentVirtualDesktop)
+        {
             if (string.IsNullOrWhiteSpace(targetFolderPath))
             {
                 return new SwitchResult(false, "目标文件夹路径为空。", GetCurrentDesktopPath(), 0);
@@ -115,6 +126,11 @@ namespace DesktopFolderSwitcher.Core
             if (!Directory.Exists(normalizedTarget))
             {
                 return new SwitchResult(false, "目标文件夹不存在: " + normalizedTarget, GetCurrentDesktopPath(), 0);
+            }
+
+            if (bindToCurrentVirtualDesktop && Config.EnableVirtualDesktopSync)
+            {
+                BindCurrentVirtualDesktop(normalizedTarget);
             }
 
             string currentPath = GetCurrentDesktopPath();
@@ -348,6 +364,20 @@ namespace DesktopFolderSwitcher.Core
             SaveConfig();
         }
 
+        private void BindCurrentVirtualDesktop(string normalizedTarget)
+        {
+            string currentVd = _platform.GetCurrentVirtualDesktopId();
+            if (string.IsNullOrWhiteSpace(currentVd))
+            {
+                return;
+            }
+            string defaultPath = ConfigStore.NormalizePath(Config.DefaultDesktopPath);
+            string toStore = string.Equals(normalizedTarget, defaultPath, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : normalizedTarget;
+            SetVirtualDesktopBinding(currentVd, toStore);
+        }
+
         public SwitchResult HandleVirtualDesktopChanged(string newDesktopId)
         {
             if (!Config.EnableVirtualDesktopSync || string.IsNullOrWhiteSpace(newDesktopId))
@@ -361,7 +391,7 @@ namespace DesktopFolderSwitcher.Core
                 return null;
             }
             _logger.Info(string.Format("Virtual desktop switched to {0} -> target {1}", newDesktopId, target));
-            return SwitchTo(target);
+            return SwitchToInternal(target, false);
         }
 
         private void RaiseStateChanged()

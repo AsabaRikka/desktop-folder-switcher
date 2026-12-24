@@ -14,6 +14,7 @@ namespace DesktopFolderSwitcher.Tests
         private sealed class FakeDesktopPlatform : IDesktopPlatform
         {
             public string CurrentPath { get; set; }
+            public string CurrentVirtualDesktopId { get; set; }
             public Dictionary<string, List<IconPosition>> LiveIconsByFolder = new Dictionary<string, List<IconPosition>>(StringComparer.OrdinalIgnoreCase);
             public List<IconPosition> LastRestoredIcons;
 
@@ -41,6 +42,11 @@ namespace DesktopFolderSwitcher.Tests
             {
                 LastRestoredIcons = new List<IconPosition>(savedIcons);
                 return savedIcons.Count;
+            }
+
+            public string GetCurrentVirtualDesktopId()
+            {
+                return CurrentVirtualDesktopId ?? string.Empty;
             }
         }
 
@@ -238,18 +244,23 @@ namespace DesktopFolderSwitcher.Tests
 
                 string vd1 = "{11111111-1111-1111-1111-111111111111}";
                 string vd2 = "{22222222-2222-2222-2222-222222222222}";
-                service.SetVirtualDesktopBinding(vd2, vd2Dir);
+                platform.CurrentVirtualDesktopId = vd2;
+                var rManual = service.SwitchTo(vd2Dir);
+                Assert(rManual.Success, "Manual switch on vd2 should succeed.");
+                Assert(string.Equals(service.GetBoundFolderForVirtualDesktop(vd2), vd2Dir, StringComparison.OrdinalIgnoreCase), "SwitchTo should auto-bind current virtual desktop.");
 
-                var rSwitch = service.HandleVirtualDesktopChanged(vd2);
-                Assert(rSwitch != null && rSwitch.Success, "Should switch to bound folder for vd2.");
-                Assert(string.Equals(platform.CurrentPath, vd2Dir, StringComparison.OrdinalIgnoreCase), "Active path should be vd2Dir.");
-
+                platform.CurrentVirtualDesktopId = vd1;
                 var rBack = service.HandleVirtualDesktopChanged(vd1);
                 Assert(rBack != null && rBack.Success, "Unbound vd1 should fall back to default desktop.");
                 Assert(string.Equals(platform.CurrentPath, defaultDir, StringComparison.OrdinalIgnoreCase), "Active path should be defaultDir.");
 
+                platform.CurrentVirtualDesktopId = vd2;
+                var rSwitch = service.HandleVirtualDesktopChanged(vd2);
+                Assert(rSwitch != null && rSwitch.Success, "Switching back to vd2 should auto-restore vd2Dir.");
+                Assert(string.Equals(platform.CurrentPath, vd2Dir, StringComparison.OrdinalIgnoreCase), "Active path should be vd2Dir.");
+
                 service.Config.EnableVirtualDesktopSync = false;
-                var rDisabled = service.HandleVirtualDesktopChanged(vd2);
+                var rDisabled = service.HandleVirtualDesktopChanged(vd1);
                 Assert(rDisabled == null, "Disabled sync should not trigger switch.");
             }
             finally
