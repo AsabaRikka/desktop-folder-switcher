@@ -1,0 +1,12 @@
+{
+  "defaultDesktopPath": "",
+  "restoreOnExit": true,
+  "saveIconLayouts": true,
+  "hotkey": "Ctrl+Alt+D",
+  "favorites": [
+    {
+      "name": "示例项目目录",
+      "path": "D:\\Projects\\Demo"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Build & runtime outputs
+build/
+.tmp/
+logs/
+tools/
+
+# Local user config & cached icon layouts
+configs/config.json
+configs/layouts.json
+
+# Secrets & IDE
+.env
+.vs/
+*.user
+*.suo
