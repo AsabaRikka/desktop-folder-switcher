@@ -144,11 +144,7 @@ namespace DesktopFolderSwitcher.Core
                     var targetLayout = _layoutStore.GetLayout(normalizedTarget);
                     if (targetLayout != null && targetLayout.Count > 0)
                     {
-                        if (_restoreDelayMs > 0)
-                        {
-                            Thread.Sleep(_restoreDelayMs);
-                        }
-                        restored = _platform.RestoreIcons(targetLayout);
+                        restored = RestoreLayoutReliably(targetLayout);
                         _logger.Info(string.Format("Restored {0} icon positions for {1}", restored, normalizedTarget));
                     }
                 }
@@ -170,6 +166,111 @@ namespace DesktopFolderSwitcher.Core
                 return new SwitchResult(false, "未配置默认桌面路径。", GetCurrentDesktopPath(), 0);
             }
             return SwitchTo(Config.DefaultDesktopPath);
+        }
+
+        public SwitchResult RestoreSavedLayoutForCurrentDesktop()
+        {
+            string currentPath = GetCurrentDesktopPath();
+            var saved = _layoutStore.GetLayout(currentPath);
+            if (saved == null || saved.Count == 0)
+            {
+                return new SwitchResult(false, "当前目录暂无已保存的图标布局。", currentPath, 0);
+            }
+            int restored = RestoreLayoutReliably(saved);
+            _logger.Info(string.Format("Manually restored {0} icon positions for {1}", restored, currentPath));
+            return new SwitchResult(true, string.Format("已恢复 {0} 个图标位置。", restored), currentPath, restored);
+        }
+
+        private int RestoreLayoutReliably(List<IconPosition> targetLayout)
+        {
+            if (_restoreDelayMs <= 0)
+            {
+                return _platform.RestoreIcons(targetLayout);
+            }
+
+            var expectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < targetLayout.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(targetLayout[i].Name))
+                {
+                    expectedNames.Add(targetLayout[i].Name);
+                }
+            }
+
+            int waited = 0;
+            int step = 150;
+            int maxWait = Math.Max(_restoreDelayMs, 1800);
+            while (waited < maxWait)
+            {
+                Thread.Sleep(step);
+                waited += step;
+                var live = _platform.CaptureIcons();
+                if (CountMatchedNames(live, expectedNames) >= Math.Min(expectedNames.Count, Math.Max(1, expectedNames.Count - 1)))
+                {
+                    break;
+                }
+            }
+
+            int restored = _platform.RestoreIcons(targetLayout);
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Thread.Sleep(350);
+                var after = _platform.CaptureIcons();
+                if (!HasPositionDrift(after, targetLayout, 4))
+                {
+                    break;
+                }
+                restored = _platform.RestoreIcons(targetLayout);
+            }
+
+            return restored;
+        }
+
+        private static int CountMatchedNames(List<IconPosition> icons, HashSet<string> expectedNames)
+        {
+            if (icons == null || icons.Count == 0)
+            {
+                return 0;
+            }
+            int matched = 0;
+            for (int i = 0; i < icons.Count; i++)
+            {
+                if (expectedNames.Contains(icons[i].Name))
+                {
+                    matched++;
+                }
+            }
+            return matched;
+        }
+
+        private static bool HasPositionDrift(List<IconPosition> actual, List<IconPosition> expected, int tolerancePx)
+        {
+            if (actual == null || actual.Count == 0)
+            {
+                return false;
+            }
+            var map = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(expected[i].Name) && !map.ContainsKey(expected[i].Name))
+                {
+                    map[expected[i].Name] = expected[i];
+                }
+            }
+            for (int i = 0; i < actual.Count; i++)
+            {
+                IconPosition target;
+                if (map.TryGetValue(actual[i].Name, out target))
+                {
+                    if (Math.Abs(actual[i].X - target.X) > tolerancePx ||
+                        Math.Abs(actual[i].Y - target.Y) > tolerancePx)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         public void SaveConfig()

@@ -16,12 +16,16 @@ namespace DesktopFolderSwitcher.Win32
         private const uint MEM_RELEASE = 0x8000;
         private const uint PAGE_READWRITE = 0x04;
 
+        private const uint WM_SETREDRAW = 0x000B;
         private const uint LVM_FIRST = 0x1000;
         private const uint LVM_GETITEMCOUNT = LVM_FIRST + 4;
         private const uint LVM_GETITEMPOSITION = LVM_FIRST + 16;
         private const uint LVM_SETITEMPOSITION32 = LVM_FIRST + 49;
+        private const uint LVM_SETEXTENDEDLISTVIEWSTYLE = LVM_FIRST + 54;
+        private const uint LVM_GETEXTENDEDLISTVIEWSTYLE = LVM_FIRST + 55;
         private const uint LVM_GETITEMTEXTW = LVM_FIRST + 115;
         private const uint LVIF_TEXT = 0x0001;
+        private const uint LVS_EX_SNAPTOGRID = 0x00080000;
 
         private const int MaxTextChars = 260;
 
@@ -55,6 +59,9 @@ namespace DesktopFolderSwitcher.Win32
 
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
@@ -244,6 +251,16 @@ namespace DesktopFolderSwitcher.Win32
             IntPtr remotePoint = IntPtr.Zero;
             IntPtr localPoint = IntPtr.Zero;
             int restored = 0;
+
+            long prevExStyle = SendMessage(listView, LVM_GETEXTENDEDLISTVIEWSTYLE, IntPtr.Zero, IntPtr.Zero).ToInt64();
+            bool hadSnapToGrid = (prevExStyle & LVS_EX_SNAPTOGRID) != 0;
+
+            SendMessage(listView, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            if (hadSnapToGrid)
+            {
+                SendMessage(listView, LVM_SETEXTENDEDLISTVIEWSTYLE, new IntPtr(LVS_EX_SNAPTOGRID), IntPtr.Zero);
+            }
+
             try
             {
                 remotePoint = VirtualAllocEx(hProcess, IntPtr.Zero, new UIntPtr((uint)pointSize), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -285,6 +302,13 @@ namespace DesktopFolderSwitcher.Win32
                     VirtualFreeEx(hProcess, remotePoint, UIntPtr.Zero, MEM_RELEASE);
                 }
                 CloseHandle(hProcess);
+
+                if (hadSnapToGrid)
+                {
+                    SendMessage(listView, LVM_SETEXTENDEDLISTVIEWSTYLE, new IntPtr(LVS_EX_SNAPTOGRID), new IntPtr(LVS_EX_SNAPTOGRID));
+                }
+                SendMessage(listView, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
+                InvalidateRect(listView, IntPtr.Zero, true);
             }
 
             return restored;

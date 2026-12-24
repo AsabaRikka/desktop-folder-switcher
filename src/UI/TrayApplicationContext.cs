@@ -214,6 +214,14 @@ namespace DesktopFolderSwitcher.UI
             restoreItem.Click += delegate { ExecuteRestoreDefault(); };
             _menu.Items.Add(restoreItem);
 
+            var restoreLayoutItem = new ToolStripMenuItem("恢复当前桌面图标布局");
+            restoreLayoutItem.Click += delegate
+            {
+                var r = _service.RestoreSavedLayoutForCurrentDesktop();
+                ShowBalloon(r.Success ? "已恢复图标布局" : "无法恢复布局", r.Message, r.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            };
+            _menu.Items.Add(restoreLayoutItem);
+
             if (_service.Config.Favorites.Count > 0)
             {
                 _menu.Items.Add(new ToolStripSeparator());
